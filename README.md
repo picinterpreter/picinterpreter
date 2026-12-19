@@ -1,3 +1,5 @@
+> 图语家双向沟通产品规则唯一入口为[图语家现行规则](https://github.com/lightcoloror/cboard/blob/codex/tyj-rules-v2-20261219/docs/沟通规则/图语家现行规则.md)。默认只读入口，按任务查专项。改代码或合并前核对相关纠错号与反例，回执列结果。历史规则和保全资料仅按需追溯。
+
 [中文版](README_cn.md)
 
 Original repository: https://github.com/lightcoloror/PicInterpreter
@@ -280,3 +282,10 @@ This is a prototype project with a mobile-first touch experience. It already inc
 - A more stable picture vocabulary and review workflow
 - Clearer deployment and production environment configuration
 - More systematic end-to-end tests
+
+<!--
+## 2026-12-19 17:45:51 | Codex
+- Action: 启用第二版规则入口
+- Files: README.md
+- Summary: 统一查阅入口，旧版仅供追溯。
+-->

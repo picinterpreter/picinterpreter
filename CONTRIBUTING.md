@@ -1,3 +1,5 @@
+> 图语家双向沟通产品规则唯一入口为[图语家现行规则](https://github.com/lightcoloror/cboard/blob/codex/tyj-rules-v2-20261219/docs/沟通规则/图语家现行规则.md)。默认只读入口，按任务查专项。改代码或合并前核对相关纠错号与反例，回执列结果。历史规则和保全资料仅按需追溯。
+
 # 贡献指南 · Contributing Guide
 
 欢迎参与图语家开源项目。这份指南帮助你快速了解如何在本地运行项目、如何找到合适的任务、如何提交贡献。
@@ -137,7 +139,7 @@ picinterpreter/
 ├── prisma/                 # Prisma schema 和 MySQL 迁移
 ├── fixtures/               # 测试 fixture 数据
 ├── docs/                   # 架构文档、ADR、决策索引
-└── AGENTS.md               # UI/UX 规范（重要！修改 UI 前必读）
+└── AGENTS.md               # 工程要求和现行规则入口
 ```
 
 ### 核心数据流
@@ -251,7 +253,7 @@ PR 模板会提示你填写以下内容：
 
 ## UI/UX 规范
 
-完整规范在 [`AGENTS.md`](AGENTS.md)，以下是核心要点。
+旧版摘要仅供追溯，现行入口见 [`AGENTS.md`](AGENTS.md)，以下是核心要点。
 
 ### 患者侧（患者可直接看到的界面）
 
@@ -357,3 +359,10 @@ PR 模板会提示你填写以下内容：
 贡献公开致谢和署名方式见 [`docs/contributor-recognition.md`](docs/contributor-recognition.md)。
 
 Thank you for taking the time to understand PicInterpreter. A small PR, a real-world scenario description, or a documentation improvement can all help a family communicate better.
+
+<!--
+## 2026-12-19 17:45:51 | Codex
+- Action: 启用第二版规则入口
+- Files: CONTRIBUTING.md
+- Summary: 统一查阅入口，旧版仅供追溯。
+-->

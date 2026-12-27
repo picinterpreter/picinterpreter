@@ -3,6 +3,7 @@ import { enqueueOutboxItem, syncService } from '@/services/sync-service'
 import type { Expression } from '@/types'
 
 export interface RecordExpressionInput {
+  id?: string
   sessionId: string
   direction: 'express' | 'receive'
   pictogramIds: string[]
@@ -15,7 +16,7 @@ export interface RecordExpressionInput {
 export async function createExpression(input: RecordExpressionInput): Promise<Expression> {
   const now = Date.now()
   const record: Expression = {
-    id: crypto.randomUUID(),
+    id: input.id ?? crypto.randomUUID(),
     sessionId: input.sessionId,
     direction: input.direction,
     pictogramIds: input.pictogramIds,
@@ -31,7 +32,12 @@ export async function createExpression(input: RecordExpressionInput): Promise<Ex
     isFavorite: false,
   }
 
-  await db.transaction('rw', db.expressions, db.syncOutbox, async () => {
+  const saved = await db.transaction('rw', db.expressions, db.syncOutbox, async () => {
+    // 上次可能已提交但未收到回执，重试时不要重复写历史或同步队列。
+    if (input.id) {
+      const existing = await db.expressions.get(input.id)
+      if (existing) return existing
+    }
     await db.expressions.add(record)
     await enqueueOutboxItem({
       entityType: 'expression',
@@ -40,10 +46,11 @@ export async function createExpression(input: RecordExpressionInput): Promise<Ex
       baseVersion: record.serverVersion ?? 0,
       payload: record,
     })
+    return record
   })
 
   void syncService.scheduleSync()
-  return record
+  return saved
 }
 
 export async function updateExpressionFavorite(id: string, isFavorite: boolean): Promise<void> {

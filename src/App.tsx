@@ -118,11 +118,11 @@ export default function App() {
           {/* 图片序列预览栏 */}
           <SelectionTray />
 
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <PictogramGrid />
+            {/* 候选面板优先占用图板空间，避免保存提示遮住上方已选图片。 */}
+            <CandidatePanel />
           </main>
-
-          <CandidatePanel />
         </div>
       ) : (
         /* 接收端流程 */

@@ -15,8 +15,9 @@ import { createExpression } from '@/repositories/expressions-repository'
 /** 30 分钟无活动 → 开新会话 */
 const SESSION_IDLE_MS = 30 * 60 * 1000
 
-/** recordExpression 的入参（不含 id / sessionId / createdAt / isFavorite） */
+/** 表达端可传入本轮记录 ID，供保存失败后重试。 */
 export interface RecordInput {
+  id?: string
   direction: 'express' | 'receive'
   pictogramIds: string[]
   pictogramLabels: string[]
@@ -64,6 +65,7 @@ export const useConversationStore = create<ConversationState>()(
         const { sessionId, touchActivity } = get()
         touchActivity()
         await createExpression({
+          id: input.id,
           sessionId,
           direction: input.direction,
           pictogramIds: input.pictogramIds,

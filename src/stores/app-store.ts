@@ -1,5 +1,20 @@
 import { create } from 'zustand'
 import type { PictogramEntry } from '@/types'
+import type { RecordInput } from './conversation-store'
+
+interface ExpressionSave {
+  id: string
+  index: number
+  failures: number
+  status: 'saving' | 'quota' | 'schema' | 'failed'
+}
+
+function saveFailure(error: unknown): ExpressionSave['status'] {
+  const name = error instanceof Error ? error.name : ''
+  if (name === 'QuotaExceededError') return 'quota'
+  if (['SchemaError', 'VersionError', 'NotFoundError'].includes(name)) return 'schema'
+  return 'failed'
+}
 
 interface AppState {
   /** 当前主界面模式：express = 患者表达，receive = 接收/理解他人话语 */
@@ -16,6 +31,7 @@ interface AppState {
   isGenerating: boolean
   /** 是否显示候选句面板 */
   showCandidatePanel: boolean
+  expressionSave: ExpressionSave | null
   /** 是否全屏播报中 */
   showPlayback: boolean
   /** 当前播报的句子 */
@@ -50,6 +66,7 @@ interface AppState {
   clearCandidates: () => void
   setIsGenerating: (v: boolean) => void
   setShowCandidatePanel: (v: boolean) => void
+  finishExpression: (index: number, record: (input: RecordInput) => Promise<void>) => Promise<void>
   startPlayback: (sentence: string, pictogramIds?: string[]) => void
   stopPlayback: () => void
   setTtsAvailable: (v: boolean) => void
@@ -62,7 +79,7 @@ interface AppState {
   setActiveMode: (mode: 'express' | 'receive') => void
 }
 
-export const useAppStore = create<AppState>((set) => ({
+export const useAppStore = create<AppState>((set, get) => ({
   activeMode: 'express',
   activeCategoryId: 'root',
   categoryPath: [],
@@ -70,6 +87,7 @@ export const useAppStore = create<AppState>((set) => ({
   candidateSentences: [],
   isGenerating: false,
   showCandidatePanel: false,
+  expressionSave: null,
   showPlayback: false,
   playbackSentence: '',
   playbackPictogramIds: [],
@@ -104,12 +122,14 @@ export const useAppStore = create<AppState>((set) => ({
       selectedPictograms: [...state.selectedPictograms, p],
       // 图片变了，旧候选句失效
       candidateSentences: [],
+      expressionSave: null,
     })),
 
   removePictogram: (index) =>
     set((state) => ({
       selectedPictograms: state.selectedPictograms.filter((_, i) => i !== index),
       candidateSentences: [],
+      expressionSave: null,
     })),
 
   reorderPictograms: (from, to) =>
@@ -117,22 +137,54 @@ export const useAppStore = create<AppState>((set) => ({
       const items = [...state.selectedPictograms]
       const [moved] = items.splice(from, 1)
       items.splice(to, 0, moved)
-      return { selectedPictograms: items, candidateSentences: [] }
+      return { selectedPictograms: items, candidateSentences: [], expressionSave: null }
     }),
 
   clearSelection: () =>
     set({
       selectedPictograms: [],
       candidateSentences: [],
+      expressionSave: null,
       showCandidatePanel: false,
     }),
 
   setCandidates: (sentences) =>
-    set({ candidateSentences: sentences, showCandidatePanel: true }),
+    set({ candidateSentences: sentences, showCandidatePanel: true, expressionSave: null }),
 
-  clearCandidates: () => set({ candidateSentences: [], isGenerating: false }),
+  clearCandidates: () => set({ candidateSentences: [], isGenerating: false, expressionSave: null }),
   setIsGenerating: (v) => set({ isGenerating: v }),
   setShowCandidatePanel: (v) => set({ showCandidatePanel: v }),
+
+  finishExpression: async (index, record) => {
+    const { selectedPictograms, candidateSentences, expressionSave: previous } = get()
+    const selectedSentence = candidateSentences[index]
+    if (!selectedSentence || previous?.status === 'saving') return
+
+    // 同一句重试复用记录 ID。换图或重新生成后，旧写入不能清掉新一轮表达。
+    const save: ExpressionSave = {
+      id: previous?.index === index ? previous.id : crypto.randomUUID(),
+      index,
+      failures: previous?.failures ?? 0,
+      status: 'saving',
+    }
+    set({ expressionSave: save })
+    try {
+      await record({
+        id: save.id,
+        direction: 'express',
+        pictogramIds: selectedPictograms.map((p) => p.id),
+        pictogramLabels: selectedPictograms.map((p) => p.labels.zh[0]),
+        candidateSentences,
+        selectedSentence,
+      })
+    } catch (error) {
+      if (get().expressionSave === save) {
+        set({ expressionSave: { ...save, failures: save.failures + 1, status: saveFailure(error) } })
+      }
+      return
+    }
+    if (get().expressionSave === save) get().clearSelection()
+  },
 
   startPlayback: (sentence, pictogramIds = []) =>
     set({ showPlayback: true, playbackSentence: sentence, playbackPictogramIds: pictogramIds }),

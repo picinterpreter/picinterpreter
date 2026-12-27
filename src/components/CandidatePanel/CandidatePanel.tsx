@@ -29,7 +29,11 @@ export function CandidatePanel() {
   const clearCandidates = useAppStore((s) => s.clearCandidates)
   const setIsGenerating = useAppStore((s) => s.setIsGenerating)
   const setShowCandidatePanel = useAppStore((s) => s.setShowCandidatePanel)
-  const clearSelection = useAppStore((s) => s.clearSelection)
+  const finishExpression = useAppStore((s) => s.finishExpression)
+  const expressionSave = useAppStore((s) => s.expressionSave)
+  const saving = expressionSave?.status === 'saving'
+  const failedSave = saving ? null : expressionSave
+  const failureMessage = failedSave && failedSave.failures >= 3 ? '建议清理设备存储' : '历史记录保存失败'
 
   const ttsRate = useSettingsStore((s) => s.ttsRate)
   const recordExpression = useConversationStore((s) => s.recordExpression)
@@ -44,6 +48,8 @@ export function CandidatePanel() {
   const [isOfflineFallback, setIsOfflineFallback] = useState(false)
   const [isPlayingOne, setIsPlayingOne] = useState(false)  // 单句重播进行中
   const [generationAttempt, setGenerationAttempt] = useState(0)
+  const [showSaveNotice, setShowSaveNotice] = useState(false)
+  const noticeRef = useRef<HTMLElement>(null)
   const stoppedRef = useRef(false)
   /**
    * 每次发起新的播报都会递增此计数器。
@@ -51,6 +57,14 @@ export function CandidatePanel() {
    * 若不匹配则说明已被更新的调用抢占，直接退出，不再更新 UI。
    */
   const playRunRef = useRef(0)
+
+  useEffect(() => {
+    if (!failedSave || !showCandidatePanel) return
+    setShowSaveNotice(true)
+    noticeRef.current?.scrollIntoView({ block: 'nearest' })
+    const timer = window.setTimeout(() => setShowSaveNotice(false), 4000)
+    return () => window.clearTimeout(timer)
+  }, [failedSave, showCandidatePanel])
 
   // ── 步骤1：面板打开后生成句子 ───────────────────────────────────────── //
   useEffect(() => {
@@ -232,23 +246,11 @@ export function CandidatePanel() {
   }
 
   function handleDone() {
+    playRunRef.current += 1
     ai.stopSpeaking()
     stoppedRef.current = true
-
-    // 记录本次患者表达（selectedSentence = 当前播报/选中的句子）
-    if (candidateSentences.length > 0) {
-      const selectedSentence = candidateSentences[playIndex] ?? candidateSentences[0]
-      recordExpression({
-        direction: 'express',
-        pictogramIds: selectedPictograms.map((p) => p.id),
-        pictogramLabels: selectedPictograms.map((p) => p.labels.zh[0]),
-        candidateSentences,
-        selectedSentence,
-      })
-    }
-
-    setShowCandidatePanel(false)
-    clearSelection()
+    setIsPlayingOne(false)
+    void finishExpression(playIndex, recordExpression)
   }
 
   if (!showCandidatePanel) return null
@@ -257,26 +259,50 @@ export function CandidatePanel() {
     <section
       role="dialog"
       aria-modal="true"
+      aria-busy={saving}
       aria-labelledby="candidate-panel-title"
       aria-live="polite"
-      className="candidate-sheet-in radius-sheet flex max-h-[86dvh] w-full flex-col overflow-hidden border-t border-slate-200 bg-white sm:max-h-[82dvh]"
+      className="candidate-sheet-in radius-sheet relative flex max-h-[max(100%,52dvh)] w-full flex-col overflow-y-auto border-t border-slate-200 bg-white"
     >
-      <div className="flex shrink-0 justify-center pt-2" aria-hidden="true">
+      <div className="flex shrink-0 justify-center pt-2 [@media(max-height:480px)]:hidden" aria-hidden="true">
         <span className="h-1.5 w-10 rounded-full bg-slate-200" />
       </div>
 
       {/* 头部 */}
-      <div className="mb-1 shrink-0 px-4 py-2">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
-          <h2 id="candidate-panel-title" className="text-lg font-semibold text-slate-950">
+      <div className="shrink-0 px-4 py-2 [@media(max-height:480px)]:py-1">
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-start justify-between gap-2">
+          <h2
+            id="candidate-panel-title"
+            className={failedSave && phase === 'done' ? 'sr-only' : 'self-center text-lg font-semibold text-slate-950'}
+          >
             {phase === 'generating' && '正在生成…'}
             {phase === 'playing' && `播报中 ${playIndex + 1} / ${candidateSentences.length}`}
             {phase === 'done' && (deferTtsAutoplay ? '选择播报' : '播报完成')}
             {phase === 'error' && '生成失败'}
           </h2>
+          {failedSave && phase === 'done' && (
+            <details className="min-w-0 max-w-full flex-[1_1_8rem] text-sm">
+              <summary
+                ref={noticeRef}
+                aria-label={showSaveNotice ? `${failureMessage}，家属了解更多` : '家属了解更多'}
+                className="flex min-h-[44px] w-fit cursor-pointer items-center gap-1 rounded-2xl bg-rose-50 px-2 text-balance font-semibold text-rose-800"
+              >
+                <LineIcon name="alert" className="h-5 w-5 shrink-0" />
+                {showSaveNotice ? <span role="alert">{failureMessage}</span> : '了解更多'}
+                <LineIcon name="arrowDown" className="h-4 w-4 shrink-0" />
+              </summary>
+              <p className="mt-1 max-h-[15dvh] overflow-y-auto text-slate-700">
+                历史记录保存失败，当前表达内容已保留。请检查设备存储空间。
+                {failedSave.status === 'quota' && '本机可用存储空间不足。'}
+                {failedSave.status === 'schema' && '本机记录格式可能不兼容。'}
+                {failedSave.status === 'failed' && '本机暂时无法写入记录。'}
+              </p>
+            </details>
+          )}
           <button
             onClick={handleBack}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            disabled={saving}
+            className="ml-auto flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-2 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
             aria-label="返回修改图片选择"
           >
             <LineIcon name="arrowLeft" className="h-4 w-4 shrink-0" />
@@ -285,7 +311,7 @@ export function CandidatePanel() {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2">
+      <div className="min-h-[4.5rem] flex-1 overflow-y-auto px-4 pb-4 pt-2">
         <div className="mx-auto w-full max-w-5xl">
           {isOfflineFallback && (phase === 'playing' || phase === 'done') && (
             <div className="mb-2 flex justify-center" aria-label="离线模式">
@@ -378,7 +404,7 @@ export function CandidatePanel() {
                     key={i}
                     role="listitem"
                     onClick={() => handlePlayOne(i)}
-                    disabled={isPlayingOne}
+                    disabled={isPlayingOne || saving}
                     aria-label={`候选句 ${i + 1}：${sentence}，点击重播`}
                     aria-pressed={isSelected && isPlayingOne}
                     className={`apple-press radius-card w-full flex items-center gap-3 border px-4 py-3.5 text-left transition-colors
@@ -404,7 +430,7 @@ export function CandidatePanel() {
       </div>
 
       {/* 操作按钮行 */}
-      <div className="shrink-0 border-t border-slate-200 bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
+      <div className="shrink-0 border-t border-slate-200 bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 [@media(max-height:480px)]:pt-1 [@media(max-height:480px)]:pb-[calc(0.25rem+env(safe-area-inset-bottom))]">
         <div className="mx-auto w-full max-w-5xl">
           {phase === 'playing' && (
             <button
@@ -417,19 +443,19 @@ export function CandidatePanel() {
           )}
 
           {phase === 'done' && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 onClick={deferTtsAutoplay ? () => handlePlayOne(playIndex) : handleReplay}
-                disabled={isPlayingOne}
-                className="apple-press flex min-h-[48px] min-w-0 items-center justify-center gap-2 rounded-full bg-slate-100 px-3 py-3 text-base font-semibold text-slate-800 transition-colors hover:bg-slate-200 disabled:opacity-50"
+                disabled={isPlayingOne || saving}
+                className="apple-press flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full bg-slate-100 px-3 py-3 text-base font-semibold text-slate-800 transition-colors hover:bg-slate-200 disabled:opacity-50"
               >
                 <LineIcon name={deferTtsAutoplay ? 'sound' : 'refresh'} className="h-5 w-5 shrink-0" />
                 <span className="whitespace-nowrap">{deferTtsAutoplay ? '播报' : '全部重播'}</span>
               </button>
               <button
                 onClick={handleSaveFavorite}
-                disabled={saved}
-                className={`apple-press flex min-h-[48px] min-w-0 items-center justify-center gap-2 rounded-full px-3 py-3 text-base font-semibold transition-colors
+                disabled={saved || saving}
+                className={`apple-press flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full px-3 py-3 text-base font-semibold transition-colors
                   ${saved
                     ? 'bg-slate-100 text-slate-400 cursor-default'
                     : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
@@ -440,10 +466,11 @@ export function CandidatePanel() {
               </button>
               <button
                 onClick={handleDone}
-                className="apple-press col-span-2 flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-slate-950 px-4 py-3 text-lg font-semibold text-white transition-colors hover:bg-slate-800 sm:col-span-1 sm:min-h-[48px] sm:text-base"
+                disabled={saving}
+                className="apple-press flex min-h-[52px] grow basis-full items-center justify-center gap-2 rounded-full bg-slate-950 px-4 py-3 text-lg font-semibold text-white transition-colors hover:bg-slate-800 sm:flex-1 sm:min-h-[48px] sm:text-base"
               >
-                <LineIcon name="check" className="h-5 w-5 shrink-0" />
-                <span className="whitespace-nowrap">完成</span>
+                <LineIcon name={saving ? 'loader' : failedSave ? 'refresh' : 'check'} className={saving ? 'h-5 w-5 animate-spin' : 'h-5 w-5'} />
+                <span className="whitespace-nowrap">{saving ? '保存中' : failedSave ? '重试保存' : '完成'}</span>
               </button>
             </div>
           )}
@@ -453,16 +480,15 @@ export function CandidatePanel() {
   )
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/35" role="presentation">
+    <div className="absolute inset-0 z-40 flex items-end justify-center" role="presentation">
       <button
         type="button"
         aria-label="关闭候选句播报面板"
-        className="absolute inset-0 cursor-default"
+        disabled={saving}
+        className="fixed inset-0 cursor-default bg-slate-950/35"
         onClick={handleDismiss}
       />
-      <div className="relative z-10 w-full">
-        {panel}
-      </div>
+      {panel}
     </div>
   )
 }
